@@ -67,19 +67,23 @@ class CustomProductionPlan(Document):
 
 	def validate_items(self):
 		for r in self.items:
-			if flt(r.qty) <= 0:
-				frappe.throw(_("Row {0}: Qty must be greater than 0").format(r.idx))
+			if flt(r.batches) < 0:
+				frappe.throw(_("Row {0}: Batch cannot be negative").format(r.idx))
 			if not r.bom:
 				r.bom = frappe.db.get_value(
 					"BOM", {"item": r.item_code, "is_default": 1, "is_active": 1, "docstatus": 1}
 				)
 			if not r.bom:
 				frappe.throw(_("Row {0}: no active BOM for {1}").format(r.idx, r.item_code))
-			b = frappe.db.get_value("BOM", r.bom, ["item", "is_active", "docstatus"], as_dict=1)
+			b = frappe.db.get_value("BOM", r.bom, ["item", "is_active", "docstatus", "quantity"], as_dict=1)
 			if not b or b.item != r.item_code or not b.is_active or b.docstatus != 1:
 				frappe.throw(
 					_("Row {0}: BOM {1} is not a valid active BOM for {2}").format(r.idx, r.bom, r.item_code)
 				)
+			if flt(r.batches) > 0:
+				r.qty = flt(flt(r.batches) * (flt(b.quantity) or 1), 3)
+			if flt(r.qty) <= 0:
+				frappe.throw(_("Row {0}: Qty must be greater than 0").format(r.idx))
 
 	# ---------------------------------------------------------------- raw material summary
 	def default_warehouse(self, item_code, bom_warehouse):

@@ -63,4 +63,19 @@ frappe.ui.form.on("Custom Production Plan Item", {
       .get_value("BOM", { item: row.item_code, is_default: 1, is_active: 1, docstatus: 1 }, "name")
       .then((r) => frappe.model.set_value(cdt, cdn, "bom", (r.message || {}).name || ""));
   },
+  bom(frm, cdt, cdn) {
+    set_qty_from_batches(cdt, cdn);
+  },
+  batches(frm, cdt, cdn) {
+    set_qty_from_batches(cdt, cdn);
+  },
 });
+
+function set_qty_from_batches(cdt, cdn) {
+  const row = locals[cdt][cdn];
+  if (!row.bom || flt(row.batches) <= 0) return;
+  frappe.db.get_value("BOM", row.bom, "quantity").then((r) => {
+    const per_batch = flt((r.message || {}).quantity) || 1;
+    frappe.model.set_value(cdt, cdn, "qty", flt(flt(row.batches) * per_batch, 3));
+  });
+}
