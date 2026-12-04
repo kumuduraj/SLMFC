@@ -144,13 +144,7 @@ required_apps = ["erpnext"]
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {"Sales Invoice": {"before_insert": "slmfc.naming.sales_invoice.set_month_name"}}
 
 # Scheduled Tasks
 # ---------------
