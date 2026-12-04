@@ -13,6 +13,11 @@ def execute(filters=None):
 	wo = frappe.get_doc("Custom Work Order", f.work_order)
 	wo.check_permission("read")
 	view = f.view if f.view in (RAW, ENTRY) else RAW
+	if f.production_type and production_type(wo) != f.production_type:
+		msg = _("Work Order {0} is a {1} work order, not {2}").format(
+			escape_html(wo.name), _(production_type(wo)), _(f.production_type)
+		)
+		return (raw_columns() if view == RAW else entry_columns()), [], msg, None, None, True
 
 	entries = get_entries(wo.name)
 	rows = get_entry_rows(entries)
@@ -61,6 +66,10 @@ def get_entry_rows(entries):
 		{"names": tuple(e.name for e in entries)},
 		as_dict=True,
 	)
+
+
+def production_type(wo):
+	return wo.get("production_type") or "Standard"
 
 
 def fg_rate(stock_entry):
@@ -257,12 +266,14 @@ def get_summary(wo, entries, rows):
 
 
 def get_message(wo, entries, empty=False):
-	head = "<b>{0}:</b> {1} ({2}) &nbsp;|&nbsp; <b>{3}:</b> {4}".format(
+	head = "<b>{0}:</b> {1} ({2}) &nbsp;|&nbsp; <b>{3}:</b> {4} &nbsp;|&nbsp; <b>{5}:</b> {6}".format(
 		_("Item"),
 		escape_html(wo.item_code),
 		escape_html(wo.item_name or ""),
 		_("Status"),
 		escape_html(wo.status),
+		_("Type"),
+		escape_html(_(production_type(wo))),
 	)
 	if empty:
 		return f"{head}<br>{_('No submitted Production Entries yet')}"
@@ -290,7 +301,7 @@ def raw_columns():
 		col("Item", "item", "Link", 110, options="Item"),
 		col("Item Name", "item_name", "Data", 170),
 		col("UOM", "uom", "Link", 60, options="UOM"),
-		col("BOM Qty", "bom_qty", precision=3),
+		col("Planned Std Qty", "bom_qty", width=115, precision=3),
 		col("Std Qty", "std_qty", precision=3),
 		col("Actual Qty", "act_qty", precision=3),
 		col("Qty Variance", "qty_var", precision=3),

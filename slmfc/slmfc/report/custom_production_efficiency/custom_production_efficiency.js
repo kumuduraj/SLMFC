@@ -5,5 +5,11 @@ frappe.query_reports["Custom Production Efficiency"] = {
     { fieldname: "item_code", label: __("FG Item"), fieldtype: "Link", options: "Item" },
     { fieldname: "raw_item", label: __("Raw Material"), fieldtype: "Link", options: "Item" },
     { fieldname: "work_order", label: __("Work Order"), fieldtype: "Link", options: "Custom Work Order" },
+    {
+      fieldname: "production_type",
+      label: __("Production Type"),
+      fieldtype: "Select",
+      options: ["", "Standard", "Sample"],
+    },
   ],
 };

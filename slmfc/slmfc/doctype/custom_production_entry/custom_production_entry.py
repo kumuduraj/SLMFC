@@ -33,14 +33,16 @@ class CustomProductionEntry(Document):
 					)
 				)
 		self.check_output(wo)
-		self.calculate_rows()
+		self.calculate_rows(wo)
 		if self.docstatus == 0:
 			set_wip_columns(self)
 		self.validate_batch()
 
 	def copy_from_work_order(self, wo):
 		for f in (
+			"plan_doctype",
 			"plan",
+			"production_type",
 			"company",
 			"item_code",
 			"item_name",
@@ -89,11 +91,14 @@ class CustomProductionEntry(Document):
 				)
 			)
 
-	def calculate_rows(self):
+	def calculate_rows(self, wo):
+		final = is_final_step(self.cum_before, self.output_qty, self.planned_qty)
 		for i in self.items:
 			if flt(i.consumed_qty) < 0:
 				frappe.throw(_("Row {0}: Actual Qty cannot be negative").format(i.idx))
-			i.required_qty = cum_std(i.qty_per_unit, self.cum_before, self.output_qty)
+			i.required_qty = cum_std(
+				i.qty_per_unit, self.cum_before, self.output_qty, wo_row_total(wo, i), final
+			)
 			i.consumed_qty = round_up(i.consumed_qty)
 			i.variance_qty = flt(flt(i.consumed_qty) - flt(i.required_qty), 3)
 			i.variance_pct = flt(i.variance_qty / i.required_qty * 100, 2) if flt(i.required_qty) else 0
@@ -125,9 +130,11 @@ class CustomProductionEntry(Document):
 	def before_submit(self):
 		wo = frappe.get_doc("Custom Work Order", self.work_order)
 		self.check_output(wo)
+		reason_required = self.production_type != "Sample"  # sample runs store the variance, no reason needed
 		for i in self.items:
 			if (
-				abs(flt(i.variance_pct)) > TOLERANCE_PCT
+				reason_required
+				and abs(flt(i.variance_pct)) > TOLERANCE_PCT
 				and abs(flt(i.variance_qty)) > MIN_VARIANCE_QTY
 				and not (i.variance_reason or "").strip()
 			):
@@ -199,6 +206,8 @@ class CustomProductionEntry(Document):
 		se.posting_date = self.posting_date
 		se.from_bom = 0
 		se.remarks = f"Custom Production Entry {self.name}"
+		if self.production_type == "Sample":
+			se.remarks += " (Sample)"
 		for i in self.items:
 			q = flt(i.consumed_qty)
 			if q <= 0:
@@ -224,8 +233,9 @@ class CustomProductionEntry(Document):
 			"transfer_qty": flt(self.output_qty),
 			"t_warehouse": self.target_warehouse,
 			"is_finished_item": 1,
-			"bom_no": self.bom,
 		}
+		if self.bom:
+			fg["bom_no"] = self.bom
 		if self.has_batch:
 			fg.update({"batch_no": self.batch_no, "use_serial_batch_fields": 1})
 		se.append("items", fg)
@@ -271,6 +281,18 @@ class CustomProductionEntry(Document):
 		if self.stock_entry and frappe.db.get_value("Stock Entry", self.stock_entry, "docstatus") == 1:
 			frappe.get_doc("Stock Entry", self.stock_entry).cancel()
 		update_work_order(self.work_order)
+
+
+def is_final_step(cum_before, output_qty, planned_qty):
+	return flt(cum_before) + flt(output_qty) >= flt(planned_qty) - QTY_TOLERANCE
+
+
+def wo_row_total(wo, row):
+	"""Required qty of the Work Order row an entry row was copied from (same position, else same item)."""
+	if 0 < cint(row.idx) <= len(wo.items) and wo.items[cint(row.idx) - 1].item_code == row.item_code:
+		return flt(wo.items[cint(row.idx) - 1].required_qty, 3)
+	match = next((w for w in wo.items if w.item_code == row.item_code), None)
+	return flt(match.required_qty, 3) if match else None
 
 
 def batch_status(batch_no, item_code, work_order=None):
@@ -343,7 +365,18 @@ def make_production_entry(work_order):
 		)
 
 	doc = frappe.new_doc("Custom Production Entry")
-	for f in ("plan", "company", "item_code", "item_name", "bom", "uom", "wip_warehouse", "target_warehouse"):
+	for f in (
+		"plan_doctype",
+		"plan",
+		"production_type",
+		"company",
+		"item_code",
+		"item_name",
+		"bom",
+		"uom",
+		"wip_warehouse",
+		"target_warehouse",
+	):
 		doc.set(f, wo.get(f))
 	doc.work_order = wo.name
 	doc.posting_date = nowdate()
@@ -354,8 +387,9 @@ def make_production_entry(work_order):
 	doc.batch_mode = "Auto"
 	if doc.has_batch:
 		doc.batch_no = suggest_batch(wo.item_code, doc.posting_date)
+	final = is_final_step(doc.cum_before, doc.output_qty, doc.planned_qty)
 	for i in wo.items:
-		std = cum_std(i.qty_per_unit, doc.cum_before, doc.output_qty)
+		std = cum_std(i.qty_per_unit, doc.cum_before, doc.output_qty, flt(i.required_qty, 3), final)
 		wip = wip_balance(i.item_code, doc.wip_warehouse)
 		doc.append(
 			"items",

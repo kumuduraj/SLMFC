@@ -1,6 +1,22 @@
 frappe.query_reports["Work Order Costing"] = {
   filters: [
-    { fieldname: "work_order", label: __("Work Order"), fieldtype: "Link", options: "Custom Work Order", reqd: 1 },
+    {
+      fieldname: "production_type",
+      label: __("Production Type"),
+      fieldtype: "Select",
+      options: ["", "Standard", "Sample"],
+    },
+    {
+      fieldname: "work_order",
+      label: __("Work Order"),
+      fieldtype: "Link",
+      options: "Custom Work Order",
+      reqd: 1,
+      get_query() {
+        const type = frappe.query_report.get_filter_value("production_type");
+        return type ? { filters: { production_type: type } } : {};
+      },
+    },
     {
       fieldname: "view",
       label: __("View"),

@@ -3,8 +3,34 @@ const MIN_VARIANCE_QTY = 0.005;
 const ENTRY_METHOD = "slmfc.slmfc.doctype.custom_production_entry.custom_production_entry.";
 
 const ceil3 = (x) => Math.ceil(flt(x) * 1000 - 1e-6) / 1000;
-const cum_std = (per, before, out) =>
-  flt(ceil3(flt(per) * (flt(before) + flt(out))) - ceil3(flt(per) * flt(before)), 3);
+// mirrors slmfc.utils.cum_std: capped at the Work Order row total, final step books up to it exactly
+function cum_std(per, before, out, total = null, final = false) {
+  let now = ceil3(flt(per) * (flt(before) + flt(out)));
+  let prev = ceil3(flt(per) * flt(before));
+  if (total !== null && total !== undefined) {
+    now = final ? flt(total, 3) : Math.min(now, flt(total, 3));
+    prev = Math.min(prev, flt(total, 3));
+  }
+  return flt(now - prev, 3);
+}
+
+function load_wo_totals(frm) {
+  if (frm.doc.docstatus !== 0 || !frm.doc.work_order) return;
+  frappe.db.get_doc("Custom Work Order", frm.doc.work_order).then((wo) => {
+    frm.__wo_totals = (wo.items || []).map((i) => ({
+      item_code: i.item_code,
+      total: flt(i.required_qty, 3),
+    }));
+  });
+}
+
+function wo_total(frm, row) {
+  const totals = frm.__wo_totals || [];
+  const same = totals[row.idx - 1];
+  if (same && same.item_code === row.item_code) return same.total;
+  const match = totals.find((t) => t.item_code === row.item_code);
+  return match ? match.total : null;
+}
 
 function recalc_row(cdt, cdn) {
   const r = locals[cdt][cdn];
@@ -14,8 +40,9 @@ function recalc_row(cdt, cdn) {
 }
 
 function recalc_all(frm) {
+  const final = flt(frm.doc.cum_before) + flt(frm.doc.output_qty) >= flt(frm.doc.planned_qty) - 0.0005;
   (frm.doc.items || []).forEach((r) => {
-    const std = cum_std(r.qty_per_unit, frm.doc.cum_before, frm.doc.output_qty);
+    const std = cum_std(r.qty_per_unit, frm.doc.cum_before, frm.doc.output_qty, wo_total(frm, r), final);
     frappe.model.set_value(r.doctype, r.name, "required_qty", std);
     frappe.model.set_value(r.doctype, r.name, "consumed_qty", std);
   });
@@ -92,6 +119,7 @@ frappe.ui.form.on("Custom Production Entry", {
   refresh(frm) {
     if (frm.doc.docstatus === 0) {
       update_shortfall(frm);
+      load_wo_totals(frm);
       frm.add_custom_button(__("Refresh WIP Stock"), () => refresh_wip(frm));
     }
     if (frm.doc.stock_entry) {
@@ -118,7 +146,8 @@ frappe.ui.form.on("Custom Production Entry", {
         const d = r.message;
         if (!d) return;
         [
-          "plan", "company", "item_code", "item_name", "bom", "uom", "wip_warehouse", "target_warehouse",
+          "plan_doctype", "plan", "production_type", "company", "item_code", "item_name", "bom", "uom",
+          "wip_warehouse", "target_warehouse",
           "planned_qty", "cum_before", "output_qty", "completion_pct", "has_batch", "batch_mode", "batch_no",
         ].forEach((f) => frm.set_value(f, d[f]));
         frm.clear_table("items");
@@ -136,6 +165,7 @@ frappe.ui.form.on("Custom Production Entry", {
         );
         frm.refresh_field("items");
         update_shortfall(frm);
+        load_wo_totals(frm);
       },
     });
   },

@@ -11,6 +11,8 @@ def execute(filters=None):
 		cond += " AND i.item_code = %(raw_item)s"
 	if f.get("work_order"):
 		cond += " AND e.work_order = %(work_order)s"
+	if f.get("production_type"):
+		cond += " AND e.production_type = %(production_type)s"
 
 	cols = [
 		{
@@ -27,6 +29,7 @@ def execute(filters=None):
 			"options": "Custom Work Order",
 			"width": 140,
 		},
+		{"label": _("Type"), "fieldname": "production_type", "fieldtype": "Data", "width": 90},
 		{"label": _("Date"), "fieldname": "posting_date", "fieldtype": "Date", "width": 95},
 		{"label": _("FG Item"), "fieldname": "fg", "fieldtype": "Link", "options": "Item", "width": 110},
 		{"label": _("Batch"), "fieldname": "batch_no", "fieldtype": "Data", "width": 130},
@@ -44,7 +47,8 @@ def execute(filters=None):
 	]
 	data = frappe.db.sql(
 		f"""
-        SELECT e.name entry, e.work_order work_order, e.posting_date posting_date, e.item_code fg,
+        SELECT e.name entry, e.work_order work_order, e.production_type production_type,
+               e.posting_date posting_date, e.item_code fg,
                e.batch_no batch_no, e.output_qty output, e.cum_before cum_before, i.item_code rm,
                i.required_qty std, i.consumed_qty act, i.variance_qty `var`,
                i.variance_pct var_pct, i.std_cost std_cost, i.actual_cost act_cost,

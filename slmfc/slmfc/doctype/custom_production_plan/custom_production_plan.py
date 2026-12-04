@@ -218,7 +218,9 @@ class CustomProductionPlan(Document):
 			wo = frappe.new_doc("Custom Work Order")
 			wo.update(
 				{
+					"plan_doctype": "Custom Production Plan",
 					"plan": self.name,
+					"production_type": "Standard",
 					"plan_date": self.plan_date,
 					"company": self.company,
 					"status": "Open",
